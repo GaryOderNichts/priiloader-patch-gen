@@ -87,7 +87,7 @@
                 padding: 8px;
             }
         </style>
-        <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.0/jquery.min.js"></script>
+        <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.0/jquery.min.js" integrity="sha384-NXgwF8Kv9SSAr+jemKKcbvQsz+teULH/a5UNJvZc6kP47hZgl62M1vGnw6gHQhb1" crossorigin="anonymous"></script>
         <script>
             const versionMap = {
                 "jpn": 608,
@@ -154,6 +154,26 @@
                 return output;
             }
 
+            // Returns the UTC offset in seconds, or null if the input is invalid.
+            // The sign of the hours applies to the minutes as well (UTC-3:30 is -12600, not -9000),
+            // including "-0" for offsets like UTC-0:30.
+            function parseUtcOffset(hourText, minuteText) {
+                hourText = String(hourText).trim();
+                minuteText = String(minuteText).trim();
+                if (!/^[+-]?\d+$/.test(hourText) || !/^\d+$/.test(minuteText)) {
+                    return null;
+                }
+
+                let hours = Math.abs(parseInt(hourText, 10));
+                let minutes = parseInt(minuteText, 10);
+                if (hours > 24 || minutes > 59) {
+                    return null;
+                }
+
+                let seconds = hours * 60 * 60 + minutes * 60;
+                return hourText.startsWith("-") ? -seconds : seconds;
+            }
+
             $(document).ready(() => {
                 $("#generateButton").click(() => {
                     let output = "";
@@ -161,14 +181,17 @@
                     let hour_offset = $("#hourOffset").val();
                     let minute_offset = $("#minuteOffset").val();
 
-                    if (Math.abs(hour_offset) > 24 || hour_offset == "" || minute_offset < 0 || minute_offset > 59 || minute_offset == "") {
+                    let offset_secs = parseUtcOffset(hour_offset, minute_offset);
+                    if (offset_secs === null) {
                         $("#copyButton").hide();
                         $("#outputField").val("");
                         alert("Invalid UTC offset");
                         return;
                     }
 
-                    output += "[Fix NWC24iSetUniversalTime (UTC" + ((hour_offset>0)?"+":"") + hour_offset + ":" + minute_offset.padStart(2, "0") + ")]\n";
+                    let sign = (offset_secs < 0) ? "-" : "+";
+                    let abs_secs = Math.abs(offset_secs);
+                    output += "[Fix NWC24iSetUniversalTime (UTC" + sign + Math.floor(abs_secs / 3600) + ":" + String((abs_secs % 3600) / 60).padStart(2, "0") + ")]\n";
                     output += "maxversion=" + versionMap[region] + "\n";
                     output += "minversion=" + versionMap[region] + "\n";
 
@@ -180,7 +203,7 @@
 
                     // write custom stub
                     output += "offset=0x812a0000\n";
-                    output += "patch=" + generatePatch(region, hour_offset * 60 * 60 + minute_offset * 60) + "\n";
+                    output += "patch=" + generatePatch(region, offset_secs) + "\n";
 
                     $("#outputField").val(output);
                     $("#copyButton").html("Copy");
@@ -193,7 +216,8 @@
                 });
 
                 let timezoneOffset = new Date().getTimezoneOffset() * -1;
-                $("#hourOffset").val(Math.trunc(timezoneOffset / 60));
+                // Keep the sign for offsets below one hour (e.g. "-0" for UTC-0:30)
+                $("#hourOffset").val((timezoneOffset < 0 ? "-" : "") + Math.floor(Math.abs(timezoneOffset) / 60));
                 $("#minuteOffset").val(Math.abs(timezoneOffset % 60));
 
                 $("#outputField").val("");
